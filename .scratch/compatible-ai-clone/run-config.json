@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "date": "2026-12-25",
+  "siteBaseUrl": "https://7pk359nstk.coze.site",
+  "originalCalls": {
+    "hardCap": 144,
+    "planned": 128,
+    "reserve": 16,
+    "minDelayMs": 2000,
+    "timeoutMs": 30000
+  },
+  "executionBudget": {
+    "maxTotalTokens": 10000000000,
+    "scope": "Candidate and judge model calls; original site calls remain capped at 144."
+  },
+  "candidate": {
+    "provider": "magpie-local",
+    "baseUrl": "http://127.0.0.1:3425/v1",
+    "model": "xycai/deepseek-flash",
+    "temperature": 0.2,
+    "topP": 0.95,
+    "maxTokens": 8192,
+    "responseFormat": "json_object",
+    "seed": null
+  },
+  "judge": {
+    "provider": "magpie-local",
+    "baseUrl": "http://127.0.0.1:3425/v1",
+    "model": "codex-ubuntu-b/codex/gpt-6.2-astra",
+    "temperature": 0,
+    "topP": 1,
+    "maxTokens": 4096,
+    "responseFormat": "json_object",
+    "seed": null
+  }
+}

@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background: #0b1120;
+  color: #f8fafc;
+  font-family:
+    PingFang SC,
+    Hiragino Sans GB,
+    Microsoft YaHei,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    Segoe UI,
+    Roboto,
+    Helvetica Neue,
+    Arial,
+    sans-serif;
+}
+
+.duration-slider {
+  appearance: none;
+  cursor: pointer;
+  background: linear-gradient(90deg, #f59e0b4d, #f59e0b1a);
+  border-radius: 3px;
+  outline: none;
+  height: 6px;
+}
+
+.duration-slider::-webkit-slider-thumb {
+  appearance: none;
+  cursor: pointer;
+  background: #f59e0b;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  transition: box-shadow 0.2s;
+  box-shadow: 0 0 10px #f59e0b4d;
+}
+
+.duration-slider::-webkit-slider-thumb:hover {
+  box-shadow: 0 0 16px #f59e0b80;
+}
+
+.duration-slider::-moz-range-thumb {
+  cursor: pointer;
+  background: #f59e0b;
+  border: none;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  box-shadow: 0 0 10px #f59e0b4d;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #ffffff1a;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #ffffff26;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff1a transparent;
+}
