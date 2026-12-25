@@ -1,4 +1,5 @@
 export type CompatResponseFormat = "json_object" | "json_schema" | "none";
+export type CompatReasoningEffort = "low" | "medium" | "high" | "max";
 
 export interface CompatRuntimeConfig {
   baseUrl: string;
@@ -10,6 +11,7 @@ export interface CompatRuntimeConfig {
   topP?: number;
   seed?: number;
   responseFormat: CompatResponseFormat;
+  reasoningEffort?: CompatReasoningEffort;
 }
 
 export interface CompatUsage {
@@ -39,6 +41,7 @@ export interface GenerateJsonResult<T> {
   requestedModel: string;
   responseModel?: string;
   finishReason?: string;
+  rawContent?: string;
 }
 
 export type FetchLike = (
@@ -108,7 +111,7 @@ function parseOptionalNumberEnv(
 function parseResponseFormat(
   value: string | undefined,
 ): CompatResponseFormat {
-  if (!value) return "json_object";
+  if (!value) return "json_schema";
   if (
     value === "json_object" ||
     value === "json_schema" ||
@@ -118,6 +121,25 @@ function parseResponseFormat(
   }
   throw new CompatConfigError(
     "AI_COMPAT_RESPONSE_FORMAT must be json_object, json_schema, or none",
+  );
+}
+
+function parseReasoningEffort(
+  value: string | undefined,
+  fallback: CompatReasoningEffort | undefined,
+): CompatReasoningEffort | undefined {
+  if (value === undefined || value === "") return fallback;
+  if (value === "none") return undefined;
+  if (
+    value === "low" ||
+    value === "medium" ||
+    value === "high" ||
+    value === "max"
+  ) {
+    return value;
+  }
+  throw new CompatConfigError(
+    "AI_COMPAT_REASONING_EFFORT must be low, medium, high, max, or none",
   );
 }
 
@@ -131,7 +153,8 @@ export function readCompatConfig(
   env: Record<string, string | undefined> = process.env,
 ): CompatRuntimeConfig {
   const baseUrl = env.AI_COMPAT_API_BASE?.trim();
-  const apiKey = env.AI_COMPAT_API_KEY?.trim();
+  const apiKey =
+    env.AI_COMPAT_API_KEY?.trim() || env.XYCAI_API_KEY?.trim();
   const model = env.AI_COMPAT_MODEL?.trim();
 
   if (!baseUrl) throw new CompatConfigError("AI_COMPAT_API_BASE is required");
@@ -140,12 +163,12 @@ export function readCompatConfig(
 
   const maxTokens = parseNumberEnv(
     env.AI_COMPAT_MAX_TOKENS,
-    8192,
+    32768,
     "AI_COMPAT_MAX_TOKENS",
   );
   const timeoutMs = parseNumberEnv(
     env.AI_COMPAT_TIMEOUT_MS,
-    30000,
+    120000,
     "AI_COMPAT_TIMEOUT_MS",
   );
   const temperature = parseNumberEnv(
@@ -177,6 +200,10 @@ export function readCompatConfig(
     ),
     seed: parseOptionalNumberEnv(env.AI_COMPAT_SEED, "AI_COMPAT_SEED"),
     responseFormat: parseResponseFormat(env.AI_COMPAT_RESPONSE_FORMAT),
+    reasoningEffort: parseReasoningEffort(
+      env.AI_COMPAT_REASONING_EFFORT?.trim(),
+      "high",
+    ),
   };
 }
 
@@ -319,6 +346,7 @@ export class OpenAICompatibleClient {
           requestedModel: this.config.model,
           responseModel: completion.responseModel,
           finishReason,
+          rawContent: completion.content,
         };
       } catch (error) {
         lastError = error;
@@ -356,6 +384,9 @@ export class OpenAICompatibleClient {
     if (this.config.topP !== undefined) body.top_p = this.config.topP;
     if (this.config.seed !== undefined) body.seed = this.config.seed;
     if (responseFormat !== undefined) body.response_format = responseFormat;
+    if (this.config.reasoningEffort !== undefined) {
+      body.reasoning_effort = this.config.reasoningEffort;
+    }
 
     let response: Response;
     try {

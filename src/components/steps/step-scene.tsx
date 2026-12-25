@@ -52,9 +52,14 @@ export function StepScene({
         }),
       });
       const result = await response.json();
-      if (result.success && result.data?.description) {
-        updateCharacter("appearance", result.data.description);
-        if (result.data.voice) updateCharacter("voice", result.data.voice);
+      if (result.success && (result.data?.description || result.data?.voice)) {
+        updateData("characterData", {
+          ...data.characterData,
+          ...(result.data.description
+            ? { appearance: result.data.description }
+            : {}),
+          ...(result.data.voice ? { voice: result.data.voice } : {}),
+        });
       } else {
         setStatusMessage(result.error || "生成失败，请重试");
       }

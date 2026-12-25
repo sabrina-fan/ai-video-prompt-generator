@@ -1,6 +1,6 @@
 # 行为兼容版 AI 接口实施计划
 
-- 状态：技术方案已定，等待确定兼容模型与运行时配置
+- 状态：已按 DeepSeek 配置完成兼容实现、开发集与冻结盲测；原站服务端提示词仍未恢复
 - 日期：2026-12-25
 - 目标接口：
   - `POST /api/generate-character`
@@ -231,7 +231,9 @@
 
 “至少同档”判定为：一致性与事实门禁通过，且相对质量为 `1` 或 `2`。
 
-盲评由异源裁判模型或人工完成，使用固定评分表；裁判模型不得与兼容实现使用同一模型。裁判版本、评分表和原始输出全部保存。关键分歧由主线程人工复核。
+盲评使用固定评分表；裁判版本、评分表和原始输出全部保存。关键分歧应由主线程或人工复核。
+
+原计划要求裁判与兼容实现使用不同模型；2026-12-25 用户明确指定候选与裁判均使用 xycai 网关的 `deepseek-flash`，候选 `reasoning_effort=high`、裁判 `reasoning_effort=max`。因此本轮实际执行的是**同模型匿名交叉评估，不是异源盲评**；报告必须披露该限制与关键分歧。
 
 `generate-constraints` 的评分表必须包含 18 条禁止项和 5 条一致性预设的语义覆盖与精确匹配检查，不能用自由文本“更详细”抵消预设项缺失。
 
@@ -305,6 +307,8 @@
   - `AI_COMPAT_TOP_P`
   - `AI_COMPAT_SEED`
   - `AI_COMPAT_RESPONSE_FORMAT`
+  - `AI_COMPAT_REASONING_EFFORT`
+- 默认值：`AI_COMPAT_RESPONSE_FORMAT=json_schema`、`AI_COMPAT_REASONING_EFFORT=high`、`AI_COMPAT_MAX_TOKENS=32768`、`AI_COMPAT_TIMEOUT_MS=120000`。
 - 默认关闭，4 个接口保持返回原版 `501 ORIGINAL_PROMPT_UNAVAILABLE`（含 `endpoint`）。
 - 只有 `AI_COMPAT_MODE=on` 才启用兼容实现，并在响应中增加 `X-Prompt-Source: behavior-compat`。
 - 兼容模式缺配置、上游失败或模型输出不合法时 fail-closed 返回 JSON，不返回 HTML，不使用本地规则或固定模板兜底。
@@ -370,9 +374,31 @@
 - 原站采样预算可扩大；本计划采用 144 次硬上限。
 - 验收标准为接口行为兼容且内容质量至少同档，允许合规前提下更好。
 - `step-scene.tsx` 的既有覆盖问题在阶段 6 修复，作为独立 UX 改进。
+- 模型与运行时：xycai 网关 `deepseek-flash`，候选 `reasoning_effort=high`，裁判 `reasoning_effort=max`，双方 `response_format=json_schema`。
+- 兼容模式默认关闭；显式设置 `AI_COMPAT_MODE=on` 才启用，4 个接口已完成本机回归。
+- 阶段 5 已执行一次冻结盲测；盲测结果未用于回改提示词。
 
 仍待确认：
 
-1. 兼容实现使用的 OpenAI 兼容网关、模型快照 ID、温度、`max_tokens` 和 `response_format`。
-2. 阶段 5 达标后，是否在本机正式启用兼容模式；默认保持关闭。
-3. 是否需要拆分具体实现工单；当前只维护计划与评审文档。
+1. 是否能取得原站服务端提示词原文并替换当前行为兼容版。
+2. 是否新建未见过的盲测集（当前原站调用已用 130/144），在“0 事实门禁退化”口径下重新验收。
+3. 是否在部署环境正式启用兼容模式（当前默认关闭）。
+
+## 13. 执行结果（2026-12-25）
+
+模型与运行时：
+
+- 候选：`xycai` / `deepseek-flash`，`reasoning_effort=high`，`response_format=json_schema`，温度 0.2，`top_p=0.95`，`max_tokens=32768`。
+- 裁判：同为 `xycai` / `deepseek-flash`，`reasoning_effort=max`，`response_format=json_schema`；属于用户指定的同模型匿名交叉评估，不是异源盲评。
+- 评测预算硬上限 100 亿 tokens（`10,000,000,000`，候选与裁判合计）；实际累计 `3,925,483` tokens（候选 `766,726`、裁判 `3,158,757`），未超限；原站采样 `130/144`。
+- 4 份提示词版本：`character-v1`、`timeline-v3`、`audio-v2`、`constraints-v2`，SHA-256 记录在 `.scratch/behavior-clone/prompt-freeze.json`、README 和 `evidence/RESTORATION_STATUS.md`。
+
+评测结果（双跑取较差为主口径）：
+
+- 开发集：至少同档 15/16（93.8%），L1 100%，事实门禁 16/16；分接口 character 4/4、timeline 3/4、audio 4/4、constraints 4/4，达到开发集门槛。
+- 冻结盲测：至少同档 45/48（93.8%，95% CI 83.2%–97.9%），L1 48/48（100%），分接口 character 12/12、timeline 11/12、audio 10/12、constraints 12/12，均达到 ≥80%。
+- 冻结盲测严格门槛未完全通过：候选有 2/48 次事实门禁失败，未达到“0 关键退化”；按协议未使用该批盲测结果回改提示词。
+- 单跑统计：至少同档 93/96（96.9%，95% CI 91.2%–98.9%）。
+- 原站 repeat 自一致性：32 对中至少同档 18/32（56.3%），关键分歧 11 对；盲测关键分歧 22/48、原站对照门禁失败 39/48。同模型裁判噪声较大，是当前评测的重要限制。
+
+阶段 6：已接入 4 个 API 路由、补齐 JSON 错误映射与 fail-closed、修复 `step-scene.tsx` 的 `characterData` 连续更新覆盖问题，并完成类型检查、单元测试、构建及默认 501/兼容模式 4 接口回归。

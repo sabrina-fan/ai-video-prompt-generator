@@ -1,6 +1,6 @@
 # 还原状态与证据边界
 
-原则：只恢复可追溯到原始证据的代码和提示词。任何模型自行编写的提示词都不能作为原站内容，也不能由本地规则或回退逻辑代填。
+原则：原始服务端提示词仍只按可追溯证据恢复。行为兼容版提示词必须明确标注“非原站原文”，不能冒充原站内容，也不能由本地规则或固定模板代填。
 
 ## 已从公开客户端证据恢复
 
@@ -29,7 +29,7 @@
 
 ## 当前处理
 
-4 个接口统一返回：
+默认关闭兼容模式时，4 个接口仍统一返回原版 501：
 
 ```json
 {
@@ -40,7 +40,29 @@
 }
 ```
 
-工程中不保留自写系统提示词、本地规则回退或模型配置。
+当前仓库另外提供一条显式开启的**行为兼容模式**（`AI_COMPAT_MODE=on`）：
+
+- 4 份提示词位于 `src/lib/server/compat-ai/prompts/`，文件头均标注“行为兼容版提示词，非原站原文”。
+- 提示词版本与 SHA-256：
+  - `character`：`behavior-compat-character-v1`，`2c4c59ec95572221eb864f3f427bfcbdfe1e155a5532387759048e8e83e564f4`
+  - `timeline`：`behavior-compat-timeline-v3`，`4e80311102120f95328f88ad34645916ac4c2a80c31ec9ea3802d05bc83393dd`
+  - `audio`：`behavior-compat-audio-v2`，`bd6db1edf11169f0daebb258d2dcc8906d0b861abf9ca5d5d298bede7199c103`
+  - `constraints`：`behavior-compat-constraints-v2`，`479687fe3df7fba97e8ed46df19ae8e355e309e43936b72a67b30823468382ed`
+- 运行时使用 `xycai` 网关的 `deepseek-flash`，候选 `reasoning_effort=high`，原生 `response_format: json_schema`。
+- 成功响应带 `X-Prompt-Source: behavior-compat` 与 `X-Prompt-Version`；缺配置、上游失败或输出不合法时 fail-closed 返回 JSON，不使用本地规则兜底。
+- 评测裁判同样使用用户指定的 `deepseek-flash`，`reasoning_effort=max`；因此本轮结果属于**同模型匿名交叉评估，不是异源盲评**。
+- 评测预算硬上限 100 亿 tokens（`10,000,000,000`），评测账本累计 `3,925,483` tokens；原站采样 `130/144`。
+
+评测摘要：
+
+- 开发集：16 样本双跑取较差，至少同档 15/16，L1 100%，事实门禁 16/16，达到开发集门槛。
+- 冻结盲测：48 样本双跑取较差，至少同档 45/48（93.8%），L1 48/48（100%），各接口均达到 ≥80%；单跑至少同档 93/96。
+- 冻结盲测严格门槛未完全通过：候选有 2/48 次事实门禁失败，未达到“0 关键退化”；该批盲测结果未用于回改提示词。
+- 原站 repeat 自一致性仅 18/32（56.3%），盲测关键分歧 22/48、原站对照门禁失败 39/48，说明同模型裁判噪声较大，结论需结合这些局限阅读。
+
+以上行为兼容实现不改变原站提示词仍缺失的结论。若取得原始服务端源码或提示词，应优先按原文恢复并替换兼容版。
+
+另外，`src/components/steps/step-scene.tsx` 修复了 `appearance` 与 `voice` 连续更新时的闭包覆盖问题，作为独立 UX 修复记录。`src/lib/prompt.ts` 未修改（SHA-256：`b7c1a50e0248ff0bdf54bc673551fe304104f86f189452c3b09bacb59235144a`）。
 
 ## GitHub 检索
 

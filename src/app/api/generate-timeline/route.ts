@@ -1,5 +1,5 @@
-import { originalApiUnavailable } from "@/lib/server/original-api-unavailable";
+import { handleCompatApiRequest } from "@/lib/server/compat-ai/route-handler";
 
-export async function POST() {
-  return originalApiUnavailable("/api/generate-timeline");
+export async function POST(request: Request) {
+  return handleCompatApiRequest("timeline", request);
 }
