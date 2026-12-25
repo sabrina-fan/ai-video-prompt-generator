@@ -325,3 +325,232 @@ test("compat routes fail closed when model output is invalid or truncated", asyn
     restoreEnv();
   }
 });
+
+type CapturedCompletionRequest = {
+  messages: Array<{ role: string; content: string }>;
+};
+
+test("timeline retry carries request invariants and the concrete extra-person violation", async () => {
+  const restoreEnv = installEnv(compatEnv());
+  const originalFetch = globalThis.fetch;
+  const captured: CapturedCompletionRequest[] = [];
+  const logs = captureConsole();
+  const request = {
+    duration: 5,
+    videoType: "千川硬广",
+    productName: "磁吸车载支架",
+    productFeatures: ["强磁吸附", "360°旋转"],
+    sellingPoints: "单手取放，视角可调，不挡出风口",
+    targetAudience: "经常通勤的车主",
+    usageScenarios: "通勤导航、家庭自驾",
+    scene: "车内",
+    characterData: {
+      count: "单人出镜",
+      gender: "女性",
+      age: "约25-35岁",
+      occupation: "职场精英",
+      clothing: "休闲装",
+      appearance: "短发，神情自然",
+      voice: "",
+    },
+    shootingStyle: "手机UGC风格",
+    market: "拉丁美洲（西语区）",
+    spokenLanguage: "西班牙语",
+    timelineInstruction: "",
+  };
+  const invalidPayload = {
+    data: [
+      {
+        startTime: "0",
+        endTime: "5",
+        action:
+          "单人女博主在车内展示磁吸支架，家庭自驾时同车人调整视角，单手取放手机。",
+        preEmotion: "自然微笑",
+        dialogue: "Imán fuerte, gira 360°.",
+        postEmotion: "看向镜头",
+      },
+    ],
+    optimized: {
+      sellingPoints: "强磁吸附、360°旋转，单手取放且不挡出风口。",
+      usageScenario: "通勤导航时单人取放手机；家庭自驾时同车人协助调整视角。",
+    },
+  };
+  const validPayload = {
+    data: [
+      {
+        startTime: "0",
+        endTime: "5",
+        action:
+          "单人女博主坐在车内，展示磁吸支架的强磁吸附与360°旋转，单手取放手机且不挡出风口。",
+        preEmotion: "自然微笑",
+        dialogue: "Imán fuerte, gira 360°.",
+        postEmotion: "看向镜头",
+      },
+    ],
+    optimized: {
+      sellingPoints: "强磁吸附、360°旋转，单手取放且不挡出风口。",
+      usageScenario:
+        "通勤导航与家庭自驾时，仅由这一位女博主在车内单人完成支架安装、旋转调角和单手取放手机。",
+    },
+  };
+
+  globalThis.fetch = (async (
+    _input: RequestInfo | URL,
+    init?: RequestInit,
+  ) => {
+    captured.push(
+      JSON.parse(String(init?.body)) as CapturedCompletionRequest,
+    );
+    const content = captured.length === 1 ? invalidPayload : validPayload;
+    return Response.json({
+      model: "deepseek-flash",
+      choices: [
+        {
+          finish_reason: "stop",
+          message: { content: JSON.stringify(content) },
+        },
+      ],
+      usage: {
+        prompt_tokens: 100,
+        completion_tokens: 200,
+        total_tokens: 300,
+      },
+    });
+  }) as typeof fetch;
+
+  try {
+    const response = await handleCompatApiRequest(
+      "timeline",
+      new Request("http://localhost/api/generate-timeline", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      }),
+    );
+    assert.equal(response.status, 200);
+    assert.equal(
+      response.headers.get("x-prompt-version"),
+      "behavior-compat-timeline-v4",
+    );
+    assert.equal(captured.length, 2);
+
+    const firstSystem = captured[0].messages[0].content;
+    const retriedUser = captured[1].messages[1].content;
+    assert.match(firstSystem, /本次请求硬约束/);
+    assert.match(firstSystem, /单人出镜/);
+    assert.match(firstSystem, /同车人/);
+    assert.match(firstSystem, /optimized\.usageScenario/);
+    assert.match(retriedUser, /上一次输出未通过校验/);
+    assert.match(retriedUser, /同车人/);
+
+    const body = await response.json();
+    assert.equal(body.success, true);
+    assert.deepEqual(body.optimized, validPayload.optimized);
+  } finally {
+    logs.restore();
+    globalThis.fetch = originalFetch;
+    restoreEnv();
+  }
+});
+
+test("audio retry carries spoken-language rules and the concrete Chinese-name violation", async () => {
+  const restoreEnv = installEnv(compatEnv());
+  const originalFetch = globalThis.fetch;
+  const captured: CapturedCompletionRequest[] = [];
+  const logs = captureConsole();
+  const request = {
+    duration: 15,
+    videoType: "千川硬广",
+    productName: "青禾自动滴灌花盆",
+    sellingPoints: "自动补水，减少忘浇，清洁打理方便",
+    targetAudience: "",
+    usageScenarios: "",
+    characterData: {
+      count: "单人出镜",
+      gender: "女性",
+      age: "约18-25岁的青年",
+      occupation: "__custom__",
+      clothing: "__custom__",
+      appearance: "自然长发，浅色上衣，表情放松",
+      voice: "",
+    },
+    shootingStyle: "手机UGC风格",
+    market: "拉丁美洲（西语区）",
+    spokenLanguage: "西班牙语",
+  };
+  const invalidPayload = {
+    voiceDescription:
+      "单人女性声线，口播为西班牙语，开场直接说出产品名“青禾自动滴灌花盆”，再介绍自动补水和清洁打理，节奏明快，关键词处短暂停顿，结尾自然收束。",
+    ambientSound:
+      "轻快的拉丁节拍作为背景，音量低于人声，加入柔和室内底噪和产品放置的细微操作声，整体保持手机近距离录制的自然质感。",
+  };
+  const validPayload = {
+    voiceDescription:
+      "单人女性声线，音色清亮，口播使用拉丁美洲西班牙语，开场用西语说出产品名，再自然带出自动补水与清洁打理两项卖点，语速明快，关键词处短暂停顿，结尾自然收束。",
+    ambientSound:
+      "背景为轻快的拉丁节拍，音量低于人声，加入柔和室内底噪和产品放置的细微操作声，整体保持手机近距离录制的自然质感。",
+  };
+
+  globalThis.fetch = (async (
+    _input: RequestInfo | URL,
+    init?: RequestInit,
+  ) => {
+    captured.push(
+      JSON.parse(String(init?.body)) as CapturedCompletionRequest,
+    );
+    const content = captured.length === 1 ? invalidPayload : validPayload;
+    return Response.json({
+      model: "deepseek-flash",
+      choices: [
+        {
+          finish_reason: "stop",
+          message: { content: JSON.stringify(content) },
+        },
+      ],
+      usage: {
+        prompt_tokens: 100,
+        completion_tokens: 200,
+        total_tokens: 300,
+      },
+    });
+  }) as typeof fetch;
+
+  try {
+    const response = await handleCompatApiRequest(
+      "audio",
+      new Request("http://localhost/api/generate-audio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      }),
+    );
+    assert.equal(response.status, 200);
+    assert.equal(
+      response.headers.get("x-prompt-version"),
+      "behavior-compat-audio-v3",
+    );
+    assert.equal(captured.length, 2);
+
+    const firstSystem = captured[0].messages[0].content;
+    const firstUser = captured[0].messages[1].content;
+    const retriedUser = captured[1].messages[1].content;
+    assert.match(firstSystem, /禁止直接报出中文产品名/);
+    assert.match(firstSystem, /青禾自动滴灌花盆/);
+    assert.match(firstSystem, /未提供字段/);
+    assert.match(
+      firstUser,
+      /必须显式覆盖：duration、videoType、shootingStyle；未提供字段保持中性/,
+    );
+    assert.match(retriedUser, /上一次输出未通过校验/);
+    assert.match(retriedUser, /non-Chinese spokenLanguage conflict/);
+    assert.match(retriedUser, /青禾自动滴灌花盆/);
+
+    const body = await response.json();
+    assert.equal(body.success, true);
+    assert.deepEqual(body.data, validPayload);
+  } finally {
+    logs.restore();
+    globalThis.fetch = originalFetch;
+    restoreEnv();
+  }
+});

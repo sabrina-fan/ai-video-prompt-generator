@@ -81,11 +81,15 @@ npm run dev
 离线评测与原始采样记录位于被忽略的 `.scratch/behavior-clone/`，提示词版本与 SHA-256 如下：
 
 - `character`：`behavior-compat-character-v1`，`2c4c59ec95572221eb864f3f427bfcbdfe1e155a5532387759048e8e83e564f4`
-- `timeline`：`behavior-compat-timeline-v3`，`4e80311102120f95328f88ad34645916ac4c2a80c31ec9ea3802d05bc83393dd`
-- `audio`：`behavior-compat-audio-v2`，`bd6db1edf11169f0daebb258d2dcc8906d0b861abf9ca5d5d298bede7199c103`
+- `timeline`：`behavior-compat-timeline-v4`，`dba6afef047164071e131b3d4ec413bd923b3b0cc107a8978c9620e8b8f8d801`
+- `audio`：`behavior-compat-audio-v3`，`886e6c1ed9c9a33583f88c944ef16bc5273ece1369035ad121f682b37c63baf0`
 - `constraints`：`behavior-compat-constraints-v2`，`479687fe3df7fba97e8ed46df19ae8e355e309e43936b72a67b30823468382ed`
 
+单人人身约束与口播语言现由请求派生为全局硬约束，同时注入 system/user prompt；L1 会跨字段检查额外人物和跨语言口播，校验失败时把具体违规原因反馈给模型执行一次重试。该修复针对约束穿透根因，不依赖固定模板兜底或关键词替换。
+
 评测模型为 `xycai` 网关的 `deepseek-flash`：候选 `reasoning_effort=high`，裁判 `reasoning_effort=max`，双方均使用原生 `json_schema`。按用户要求，**裁判与候选为同一模型，因此这是同模型匿名交叉评估，不是异源盲评**。
+
+以下评测数字是根因修复前的 `timeline-v3` / `audio-v2` 冻结记录；当前 `timeline-v4` / `audio-v3` 未复用该批盲测回改或再报成绩。要正式验证新版本，需要新建未见过的盲测集。
 
 - 评测预算硬上限为 `10,000,000,000` tokens（100 亿，候选与裁判合计）；当前评测账本累计 `3,925,483` tokens（候选 `766,726`、裁判 `3,158,757`），未超限。原站采样调用 `130/144`。
 - 开发集（16 样本双跑取较差）：至少同档 15/16（93.8%），L1 100%，事实门禁 16/16；各接口 character 4/4、timeline 3/4、audio 4/4、constraints 4/4，达到开发集门槛。

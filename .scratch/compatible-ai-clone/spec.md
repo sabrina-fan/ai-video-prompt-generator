@@ -391,7 +391,7 @@
 - 候选：`xycai` / `deepseek-flash`，`reasoning_effort=high`，`response_format=json_schema`，温度 0.2，`top_p=0.95`，`max_tokens=32768`。
 - 裁判：同为 `xycai` / `deepseek-flash`，`reasoning_effort=max`，`response_format=json_schema`；属于用户指定的同模型匿名交叉评估，不是异源盲评。
 - 评测预算硬上限 100 亿 tokens（`10,000,000,000`，候选与裁判合计）；实际累计 `3,925,483` tokens（候选 `766,726`、裁判 `3,158,757`），未超限；原站采样 `130/144`。
-- 4 份提示词版本：`character-v1`、`timeline-v3`、`audio-v2`、`constraints-v2`，SHA-256 记录在 `.scratch/behavior-clone/prompt-freeze.json`、README 和 `evidence/RESTORATION_STATUS.md`。
+- 冻结盲测时使用的提示词版本：`character-v1`、`timeline-v3`、`audio-v2`、`constraints-v2`，SHA-256 记录在 `.scratch/behavior-clone/prompt-freeze.json`、README 和 `evidence/RESTORATION_STATUS.md`。
 
 评测结果（双跑取较差为主口径）：
 
@@ -402,3 +402,24 @@
 - 原站 repeat 自一致性：32 对中至少同档 18/32（56.3%），关键分歧 11 对；盲测关键分歧 22/48、原站对照门禁失败 39/48。同模型裁判噪声较大，是当前评测的重要限制。
 
 阶段 6：已接入 4 个 API 路由、补齐 JSON 错误映射与 fail-closed、修复 `step-scene.tsx` 的 `characterData` 连续更新覆盖问题，并完成类型检查、单元测试、构建及默认 501/兼容模式 4 接口回归。
+
+## 14. 根因修复（2026-12-25）
+
+针对冻结盲测中暴露的 2 个候选约束违规，按根因修复而非输出后修补：
+
+1. `timeline-heldout-07` run 1：单人出镜请求在 `action` 与 `optimized.usageScenario` 中出现“同车人”，说明场景上下文被错误扩展为额外人物。
+2. `audio-heldout-12` run 1：西班牙语口播请求出现“直接报出中文产品名”，说明“中文说明文字”和“目标语言口播内容”的边界未被强制；同时空的 `targetAudience` / `usageScenarios` 被写成元信息说明。
+
+修复结构：
+
+- 新增请求派生的全局硬约束模块 `src/lib/server/compat-ai/invariants.ts`，统一生成人物数量、口播语言、未提供字段三类约束，并渲染进 system/user prompt。
+- `timeline-v4` 与 `audio-v3` 明确“场景/使用场景只提供环境与动作语境，不能扩展人物数量”，并将所有实际说出的产品名、关键词和短句统一绑定到 `spokenLanguage`；空字段不再要求显式覆盖成元说明。
+- L1 增加跨字段额外人物检测与非中文口播中的中文内容检测；失败信息由 provider 原样反馈给模型，模型获得一次针对性重试机会；仍不合法则 fail-closed。
+- 新增 12 项回归测试（总计 30 项），覆盖正面、否定/比喻/译名引用不误报、提示词动态约束、跨字段人物校验、非中文口播校验、违规感知重试和最终成功。
+
+验证结果：
+
+- `npx tsc --noEmit`、30 项测试和 `npm run build` 通过。
+- 回放旧 128 次开发集与盲测候选：命中原始 2 个硬失败，并额外识别 `audio-heldout-05` run 2 中一条原 L1 漏检的同类“直接说出产品名中文原文”违规；无其他误判。
+- 当前版本新合成场景真实模型冒烟（非冻结盲测样本）：timeline（英语、单人、家庭聚会/办公室午休）与 audio（西班牙语、单人、空 `targetAudience`/`usageScenarios`）均首次通过 L1；timeline 未引入额外人物，audio 使用西语产品名且未写空字段元说明。
+- 未超原站采样硬上限（仍为 `130/144`）；旧 `heldout-v1` 继续保留为修复前版本的历史盲测记录，未用于宣称新版本盲测通过。

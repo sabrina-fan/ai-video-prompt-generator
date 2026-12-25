@@ -14,6 +14,16 @@ import {
   type TimelineRequest,
   type TimelineResponse,
 } from "./contracts.ts";
+import {
+  classifyPersonCount,
+  classifySpokenLanguage,
+  collectAbsentFields,
+  containsHan,
+  findAbsentFieldLeaks,
+  findExtraPersonMentions,
+  findSpokenLanguageViolations,
+  isChineseLanguage,
+} from "./invariants.ts";
 
 export interface L1Result {
   api: CompatApi;
@@ -22,24 +32,6 @@ export interface L1Result {
   warnings: string[];
   flags: string[];
   metrics: Record<string, number | string | boolean>;
-}
-
-function isChineseLanguage(language: string): boolean {
-  return (
-    language === "" ||
-    language === "中文" ||
-    language.includes("普通话") ||
-    language.includes("汉语") ||
-    language.includes("粤语")
-  );
-}
-
-function isCustomPlaceholder(language: string): boolean {
-  return language.trim() === "__custom__";
-}
-
-function hasHan(value: string): boolean {
-  return /[\u3400-\u9fff]/u.test(value);
 }
 
 function countHan(value: string): number {
@@ -60,13 +52,6 @@ function estimateChineseDialogueChars(value: string): number {
   ).length;
 }
 
-function isNonChineseTargetLanguage(language: string): boolean {
-  if (isChineseLanguage(language) || isCustomPlaceholder(language)) {
-    return false;
-  }
-  return language.trim().length > 0;
-}
-
 function checkDialogueLanguage(
   dialogue: string,
   language: string,
@@ -75,17 +60,18 @@ function checkDialogueLanguage(
   flags: string[],
 ): void {
   if (!dialogue.trim()) return;
-  if (isCustomPlaceholder(language)) {
+  const mode = classifySpokenLanguage(language);
+  if (mode === "custom") {
     flags.push(`${path}: custom spokenLanguage placeholder; language not deterministic`);
     return;
   }
-  if (isChineseLanguage(language)) {
-    if (!hasHan(dialogue)) {
+  if (mode !== "non_chinese") {
+    if (!containsHan(dialogue)) {
       hardFailures.push(`${path}: dialogue does not contain Chinese text`);
     }
     return;
   }
-  if (hasHan(dialogue)) {
+  if (containsHan(dialogue)) {
     hardFailures.push(`${path}: dialogue contains Chinese text for ${language}`);
   }
   if (language.includes("泰语")) {
@@ -94,6 +80,41 @@ function checkDialogueLanguage(
     }
   } else if (!hasLatin(dialogue)) {
     hardFailures.push(`${path}: dialogue has no recognizable Latin text`);
+  }
+}
+
+function checkExtraPeople(
+  request: { characterData: { count: string } },
+  fields: Array<{ path: string; text: string | undefined }>,
+  hardFailures: string[],
+): void {
+  const mode = classifyPersonCount(request.characterData.count);
+  if (mode !== "single") return;
+  for (const field of fields) {
+    if (!field.text) continue;
+    for (const term of findExtraPersonMentions(field.text, mode)) {
+      hardFailures.push(
+        `${field.path}: single-person input must not introduce extra person or speaker (${term})`,
+      );
+    }
+  }
+}
+
+function checkAbsentFieldMeta(
+  request: Record<string, unknown>,
+  candidates: string[],
+  fields: Array<{ path: string; text: string | undefined }>,
+  flags: string[],
+): void {
+  const absentFields = collectAbsentFields(request, candidates);
+  if (absentFields.length === 0) return;
+  for (const field of fields) {
+    if (!field.text) continue;
+    for (const leak of findAbsentFieldLeaks(field.text, absentFields)) {
+      flags.push(
+        `${field.path}: absent request field mentioned as meta text (${leak})`,
+      );
+    }
   }
 }
 
@@ -235,7 +256,7 @@ function checkCharacter(
     hardFailures.push("data.description: describes visible people for no-character input");
   }
   if (
-    request.characterData.count === "单人出镜" &&
+    classifyPersonCount(request.characterData.count) === "single" &&
     /(两位|三位|双人出镜|多人出镜)/u.test(description)
   ) {
     flags.push("character_count: description appears to include multiple people");
@@ -252,6 +273,14 @@ function checkCharacter(
   ) {
     flags.push("character_gender: male input has female wording");
   }
+  checkExtraPeople(
+    request,
+    [
+      { path: "data.description", text: description },
+      { path: "data.voice", text: voice },
+    ],
+    hardFailures,
+  );
 }
 
 function checkTimeline(
@@ -274,9 +303,15 @@ function checkTimeline(
   let totalDialogueChars = 0;
   let longestDialogue = 0;
   let dialogueSegmentCount = 0;
+  const visualFields: Array<{ path: string; text: string | undefined }> = [];
 
   segments.forEach((segment, index) => {
     const path = `data[${index}]`;
+    visualFields.push(
+      { path: `${path}.action`, text: segment.action },
+      { path: `${path}.preEmotion`, text: segment.preEmotion },
+      { path: `${path}.postEmotion`, text: segment.postEmotion },
+    );
     const start = Number(segment.startTime);
     const end = Number(segment.endTime);
     segmentTimes.add(String(segment.startTime));
@@ -357,6 +392,35 @@ function checkTimeline(
     }
   }
 
+  const optimizedFields = response.optimized
+    ? [
+        {
+          path: "optimized.sellingPoints",
+          text: response.optimized.sellingPoints,
+        },
+        {
+          path: "optimized.usageScenario",
+          text: response.optimized.usageScenario,
+        },
+      ]
+    : [];
+  const scopedFields = [...visualFields, ...optimizedFields];
+
+  checkExtraPeople(request, scopedFields, hardFailures);
+  checkAbsentFieldMeta(
+    request as unknown as Record<string, unknown>,
+    ["targetAudience", "usageScenarios", "timelineInstruction"],
+    [
+      ...scopedFields,
+      {
+        path: "data.dialogue",
+        text: segments.map((segment) => segment.dialogue ?? "").join("\n"),
+      },
+      { path: "warning", text: response.warning },
+    ],
+    flags,
+  );
+
   metrics.totalDialogueChars = totalDialogueChars;
   metrics.longestDialogue = longestDialogue;
   if (request.duration >= 15 && dialogueSegmentCount === 0) {
@@ -365,9 +429,11 @@ function checkTimeline(
 }
 
 function checkAudio(
+  request: AudioRequest,
   response: AudioResponse,
   hardFailures: string[],
   warnings: string[],
+  flags: string[],
   metrics: L1Result["metrics"],
 ): void {
   const voiceDescription = response.data.voiceDescription ?? "";
@@ -392,6 +458,30 @@ function checkAudio(
   }
   metrics.voiceDescriptionLength = voiceDescription.length;
   metrics.ambientSoundLength = ambientSound.length;
+
+  const fields = [
+    { path: "data.voiceDescription", text: voiceDescription },
+    { path: "data.ambientSound", text: ambientSound },
+  ];
+  checkExtraPeople(request, fields, hardFailures);
+  checkAbsentFieldMeta(
+    request as unknown as Record<string, unknown>,
+    ["targetAudience", "usageScenarios"],
+    fields,
+    flags,
+  );
+  for (const field of fields) {
+    const violations = findSpokenLanguageViolations({
+      text: field.text,
+      spokenLanguage: request.spokenLanguage,
+      productName: request.productName,
+    });
+    if (violations.length > 0) {
+      hardFailures.push(
+        `${field.path}: non-Chinese spokenLanguage conflict (${violations.join("; ")})`,
+      );
+    }
+  }
 }
 
 function checkConstraints(
@@ -520,9 +610,11 @@ export function runL1(
       break;
     case "audio":
       checkAudio(
+        request as AudioRequest,
         response as AudioResponse,
         hardFailures,
         warnings,
+        flags,
         metrics,
       );
       break;

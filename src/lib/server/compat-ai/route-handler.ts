@@ -113,7 +113,7 @@ function mapGenerationError(error: unknown): {
       return {
         status: 502,
         code: error.code,
-        message: "模型输出未通过结构校验，请重试。",
+        message: "模型输出未通过结构或约束校验，请重试。",
       };
     }
     return {

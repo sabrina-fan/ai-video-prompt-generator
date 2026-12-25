@@ -6,8 +6,8 @@ import {
 } from "./contracts.ts";
 import { runL1 } from "./l1.ts";
 import {
-  AUDIO_SYSTEM_PROMPT,
   buildAudioUserPrompt,
+  buildAudioSystemPrompt,
   PROMPT_VERSION,
 } from "./prompts/audio.ts";
 import {
@@ -52,7 +52,7 @@ export async function generateAudioCompat(
   const startedAt = Date.now();
   const runtime = resolveCompatRuntime(options, PROMPT_VERSION, startedAt);
   const result = await runtime.client.generateJson<AudioResponse>({
-    systemPrompt: AUDIO_SYSTEM_PROMPT,
+    systemPrompt: buildAudioSystemPrompt(request),
     userPrompt: buildAudioUserPrompt(request),
     schema: AUDIO_SCHEMA,
     validate: (raw) => parseAudioPayload(raw, request),

@@ -45,15 +45,16 @@
 - 4 份提示词位于 `src/lib/server/compat-ai/prompts/`，文件头均标注“行为兼容版提示词，非原站原文”。
 - 提示词版本与 SHA-256：
   - `character`：`behavior-compat-character-v1`，`2c4c59ec95572221eb864f3f427bfcbdfe1e155a5532387759048e8e83e564f4`
-  - `timeline`：`behavior-compat-timeline-v3`，`4e80311102120f95328f88ad34645916ac4c2a80c31ec9ea3802d05bc83393dd`
-  - `audio`：`behavior-compat-audio-v2`，`bd6db1edf11169f0daebb258d2dcc8906d0b861abf9ca5d5d298bede7199c103`
+  - `timeline`：`behavior-compat-timeline-v4`，`dba6afef047164071e131b3d4ec413bd923b3b0cc107a8978c9620e8b8f8d801`
+  - `audio`：`behavior-compat-audio-v3`，`886e6c1ed9c9a33583f88c944ef16bc5273ece1369035ad121f682b37c63baf0`
   - `constraints`：`behavior-compat-constraints-v2`，`479687fe3df7fba97e8ed46df19ae8e355e309e43936b72a67b30823468382ed`
 - 运行时使用 `xycai` 网关的 `deepseek-flash`，候选 `reasoning_effort=high`，原生 `response_format: json_schema`。
 - 成功响应带 `X-Prompt-Source: behavior-compat` 与 `X-Prompt-Version`；缺配置、上游失败或输出不合法时 fail-closed 返回 JSON，不使用本地规则兜底。
 - 评测裁判同样使用用户指定的 `deepseek-flash`，`reasoning_effort=max`；因此本轮结果属于**同模型匿名交叉评估，不是异源盲评**。
 - 评测预算硬上限 100 亿 tokens（`10,000,000,000`），评测账本累计 `3,925,483` tokens；原站采样 `130/144`。
+- 单人人身约束与口播语言已改为请求派生的全局硬约束，并接入 L1 跨字段校验与带具体违规原因的模型重试。
 
-评测摘要：
+评测摘要（冻结盲测数字来自修复前的 `timeline-v3` / `audio-v2`；`timeline-v4` / `audio-v3` 尚未在未见过的盲测集上重新验收）：
 
 - 开发集：16 样本双跑取较差，至少同档 15/16，L1 100%，事实门禁 16/16，达到开发集门槛。
 - 冻结盲测：48 样本双跑取较差，至少同档 45/48（93.8%），L1 48/48（100%），各接口均达到 ≥80%；单跑至少同档 93/96。

@@ -294,6 +294,17 @@ function errorMessageFromBody(text: string): string {
   return text.slice(0, 500) || "upstream returned an empty error body";
 }
 
+function buildRetrySuffix(error: unknown): string {
+  const detail =
+    error instanceof Error
+      ? error.message.replace(/\s+/g, " ").trim().slice(0, 800)
+      : "";
+  const diagnosis = detail
+    ? `上一次输出未通过校验：${detail}。请针对上述问题完整重写，并核对全部硬约束。`
+    : "上一次输出未通过 JSON 或 Schema 校验。请重新输出，并核对全部硬约束。";
+  return `\n\n${diagnosis}\n只返回一个符合 JSON Schema 的合法 JSON 对象，不要添加 Markdown 代码围栏或额外说明。`;
+}
+
 export class OpenAICompatibleClient {
   private readonly config: CompatRuntimeConfig;
   private readonly fetchImpl: FetchLike;
@@ -311,10 +322,7 @@ export class OpenAICompatibleClient {
     let lastError: unknown;
 
     for (let attempt = 1; attempt <= 2; attempt += 1) {
-      const retrySuffix =
-        attempt === 1
-          ? ""
-          : "\n\n上一次输出未通过 JSON 或 Schema 校验。请重新输出，只返回一个合法 JSON 对象，不要添加 Markdown 代码围栏或额外说明。";
+      const retrySuffix = attempt === 1 ? "" : buildRetrySuffix(lastError);
       const completion = await this.requestCompletion(
         input.systemPrompt,
         `${input.userPrompt}${retrySuffix}`,
@@ -355,7 +363,7 @@ export class OpenAICompatibleClient {
 
     throw new CompatProviderError(
       "AI_COMPAT_OUTPUT_INVALID",
-      "model output failed JSON/Schema validation after one retry",
+      "model output failed validation after one retry",
       { attempts: 2, retryable: false, cause: lastError },
     );
   }

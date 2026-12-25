@@ -7,8 +7,8 @@ import {
 import { runL1 } from "./l1.ts";
 import {
   buildTimelineUserPrompt,
+  buildTimelineSystemPrompt,
   PROMPT_VERSION,
-  TIMELINE_SYSTEM_PROMPT,
 } from "./prompts/timeline.ts";
 import {
   resolveCompatRuntime,
@@ -92,7 +92,7 @@ export async function generateTimelineCompat(
   const startedAt = Date.now();
   const runtime = resolveCompatRuntime(options, PROMPT_VERSION, startedAt);
   const result = await runtime.client.generateJson<TimelineResponse>({
-    systemPrompt: TIMELINE_SYSTEM_PROMPT,
+    systemPrompt: buildTimelineSystemPrompt(request),
     userPrompt: buildTimelineUserPrompt(request),
     schema: TIMELINE_SCHEMA,
     validate: (raw) => parseTimelinePayload(raw, request),
